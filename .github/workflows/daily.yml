@@ -2,7 +2,10 @@ name: daily
 
 on:
   schedule:
-    - cron: "0 15 * * *"   # 00:00 KST (GitHub may delay scheduled runs by hours)
+    # GitHub delays scheduled runs by up to ~20h (worst at the top of the hour), which has skipped
+    # a KST date before. Two slots off the hour; the later one does nothing if the day is collected.
+    - cron: "17 15 * * *"  # 00:17 KST
+    - cron: "37 3 * * *"   # 12:37 KST backup
   workflow_dispatch:
     inputs:
       sync_sources:
@@ -35,8 +38,30 @@ defaults:
     shell: bash          # bash -eo pipefail: a failing command before `| tee` fails the step
 
 jobs:
-  collect:
+  # a scheduled run skips whatever today (KST) already has, so the backup slot is a cheap no-op
+  check:
     if: github.event_name != 'push' && !inputs.deploy_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      repos_done: ${{ steps.done.outputs.repos }}
+      skills_done: ${{ steps.done.outputs.skills }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: data
+      - id: done
+        run: |
+          d=$(date +%F)
+          sched=${{ github.event_name == 'schedule' }}
+          has() { [ "$sched" = "true" ] && [ -f "$1" ] && echo true || echo false; }
+          echo "repos=$(has data/snapshots/$d.json)" >> "$GITHUB_OUTPUT"
+          echo "skills=$(has data/skills-raw/all-time/$d.json)" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  collect:
+    needs: check
+    if: needs.check.outputs.repos_done != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -54,8 +79,8 @@ jobs:
             echo "not Monday; skipping source sync"
           fi
 
-      # daily, so a repo that crosses 5k stars mid-week is picked up the next day (~2.5 min)
-      - name: Discover new repos (>= 5k stars; GitHub topics + Trending)
+      # daily, so a repo that crosses 1k stars mid-week is picked up the next day (~2.5 min)
+      - name: Discover new repos (>= 1k stars; GitHub topics + Trending)
         run: uv run python -m tf.discover
 
       - name: Collect stars
@@ -112,8 +137,8 @@ jobs:
   skills:
     # skills.sh installs. Runs after the repo data is pushed and fails independently of it:
     # a skills.sh outage opens its own issue and the site still deploys with the last skills data.
-    needs: collect
-    if: ${{ !cancelled() && github.event_name != 'push' && !inputs.deploy_only }}
+    needs: [check, collect]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.skills_done != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -158,8 +183,11 @@ jobs:
             --body "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   deploy:
-    needs: [collect, skills]
-    if: ${{ !cancelled() && needs.collect.result != 'failure' }}
+    needs: [check, collect, skills]
+    # push/deploy_only: check is skipped, deploy runs; a backup run that collected nothing doesn't redeploy
+    if: >-
+      ${{ !cancelled() && needs.collect.result != 'failure' &&
+          !(needs.check.outputs.repos_done == 'true' && needs.check.outputs.skills_done == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:

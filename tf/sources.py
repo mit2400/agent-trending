@@ -53,6 +53,16 @@ def normalize_types(types: set[str]) -> set[str]:
     return types - GENERIC_TYPES if types & SPECIFIC_TYPES else types
 
 
+BULK_ADD = 30  # a run that adds more repos than this is a backfill (floor or topic change), not news
+
+
+def mark_bulk(added: list[dict], limit: int = BULK_ADD) -> None:
+    """Flag entries from a backfill so the page does not list them all as "new"."""
+    if len(added) > limit:
+        for e in added:
+            e["bulk"] = True
+
+
 def manual_tags(ov: dict) -> dict[str, dict]:
     return {k.lower(): v for k, v in {**ov.get("include", {}), **ov.get("tags", {})}.items()}
 
@@ -199,6 +209,7 @@ def sync(dry_run: bool = False) -> dict:
     forced = {k.lower() for k in ov.get("include", {})}
     stats = defaultdict(int)
     seen: set[str] = set()
+    new_ids: list[str] = []
     for name in names:
         node = nodes.get(name)
         if node is None:
@@ -242,10 +253,13 @@ def sync(dry_run: bool = False) -> dict:
         entry = repos.get(rid) or {"added": today()}
         if rid not in repos:
             stats["added"] += 1
+            new_ids.append(rid)
         entry.update(entry_from_node(node))
         entry["sources"] = sorted(h.sources)
         entry["tags"] = {k: sorted(v) for k, v in tags.items()}
         repos[rid] = entry
+
+    mark_bulk([repos[rid] for rid in new_ids])
 
     # prune: every tracked repo must hold >= min_stars (manual includes exempt)
     fresh = {nodes[n]["id"]: nodes[n]["stargazerCount"] for n in names if nodes.get(n)}

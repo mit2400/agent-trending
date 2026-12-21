@@ -80,3 +80,12 @@ def test_long_missing_needs_seven_straight_days(tmp_path):
         snap(day, ["R_gone", "R_flaky"] if day != 4 else ["R_gone"])
     assert s.long_missing(tmp_path) == {"R_gone"}          # R_flaky came back on day 4
     assert s.long_missing(tmp_path, days=8) == set()        # fewer than 8 snapshots: drop nothing
+
+
+def test_mark_bulk_only_past_the_limit():
+    few = [{"name": f"a/{i}"} for i in range(3)]
+    s.mark_bulk(few, limit=3)
+    assert not any("bulk" in e for e in few)
+    many = [{"name": f"a/{i}"} for i in range(4)]
+    s.mark_bulk(many, limit=3)
+    assert all(e["bulk"] for e in many)

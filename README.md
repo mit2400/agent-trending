@@ -11,7 +11,7 @@ Agent Trending tracks about a thousand established repos around AI agents (Claud
 - 🔥 **Top gains**: most stars gained
 - 📈 **Fastest growing**: biggest growth in percent
 - ⭐ **All-time**: total stars
-- ✨ **New**: repos created in the last 30 days, or that joined the tracked set this week
+- ✨ **New**: repos created in the last 30 days, or that joined the tracked set this week (a bulk backfill, such as the one after lowering the star floor, does not count)
 
 Gains are shown for **Today**, **7 days** or **30 days**; each period becomes selectable once that much history has been collected.
 
@@ -42,7 +42,7 @@ You can filter every repo view by **type** (MCP, Skills, Plugins, Marketplaces, 
 
 ## What gets tracked
 
-**Every tracked repo has at least 5,000 stars.** The goal is to follow trends worth following, not every new repo. The only exceptions are a few official repos added by hand (for example `cloudflare/mcp-server-cloudflare` and `supabase/mcp`), which are often more useful than their star count suggests.
+**Every tracked repo has at least 1,000 stars.** The goal is to follow trends worth following, not every new repo. The only exceptions are a few official repos added by hand (for example `cloudflare/mcp-server-cloudflare` and `supabase/mcp`), which are often more useful than their star count suggests.
 
 Repos come from four places:
 
@@ -114,7 +114,7 @@ Everything runs in one GitHub Actions workflow, [`.github/workflows/daily.yml`](
 
 | When | Step |
 |---|---|
-| Mondays | Re-read the curated lists, drop repos that fell below 5k stars or that GitHub has not returned for 7 days in a row (deleted or private), publish the weekly digest |
+| Mondays | Re-read the curated lists, drop repos that fell below 1k stars or that GitHub has not returned for 7 days in a row (deleted or private), publish the weekly digest |
 | Every day | Search GitHub topics, check GitHub Trending, collect stars, build the rankings, run the gate, commit the data, deploy the site |
 
 **The gate** stops a bad run from being committed. It fails when:
@@ -139,7 +139,7 @@ For skills, the full daily lists are committed the same way: `data/skills-raw/al
 ```
 .github/workflows/daily.yml   the whole pipeline
 tf/                           Python package
-  sources.py                  parse curated lists → registry (+ 5k floor, pruning)
+  sources.py                  parse curated lists → registry (+ 1k floor, pruning)
   discover.py                 GitHub topics + Trending (repos, developers)
   probe.py                    type tags from files in each repo
   collect.py                  daily star snapshot
@@ -170,7 +170,7 @@ Repos are keyed by their GitHub node ID, so renames and transfers don't break a 
 
 ## Common tasks
 
-**Add a repo that is missing** (for example one under 5k stars, or one with no topics that no list mentions): add it to `include` in [`data/overrides.json`](data/overrides.json) with its tags.
+**Add a repo that is missing** (for example one under 1k stars, or one with no topics that no list mentions): add it to `include` in [`data/overrides.json`](data/overrides.json) with its tags.
 
 ```json
 "tobi/qmd": { "type": ["tool", "mcp"], "scope": ["general"] }

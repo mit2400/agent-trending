@@ -35,5 +35,5 @@
     "anthropics/claude-code-base-action": {"type": ["tool"], "scope": ["claude-code"]}
   },
   "tags": {},
-  "block": []
+  "block": ["yjl9903/AnimeGarden", "apache/eventmesh", "datamllab/rlcard", "Toni-SM/skrl"]
 }

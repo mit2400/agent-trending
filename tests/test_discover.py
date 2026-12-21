@@ -57,3 +57,38 @@ def test_record_gh_trending_is_idempotent(tmp_path):
     d.record_gh_trending(["R_a"], "2026-11-22", path)
     log = d.record_gh_trending(["R_a"], "2026-11-22", path)
     assert log["repos"] == {"R_a": ["2026-11-21", "2026-11-22"], "R_b": ["2026-11-21"]}
+
+
+class FakeSearch:
+    """GraphQL search stub: `stars` per repo; honours `stars:>=N` / `stars:A..B` and the 1,000 cap."""
+
+    def __init__(self, stars: dict[str, int]):
+        self.stars = stars
+        self.queries: list[str] = []
+
+    def graphql(self, query, variables):
+        q = variables["q"]
+        self.queries.append(q)
+        rng = q.split("stars:")[1].split()[0]
+        lo, hi = (int(rng[2:]), None) if rng.startswith(">=") else map(int, rng.split(".."))
+        hits = sorted(r for r, s in self.stars.items() if s >= lo and (hi is None or s <= hi))
+        start = int(variables["after"] or 0)
+        reachable = hits[:d.SEARCH_CAP]
+        page = reachable[start : start + 100]
+        more = start + 100 < len(reachable)
+        return {"data": {"search": {"repositoryCount": len(hits), "nodes": [{"id": r} for r in page],
+                                    "pageInfo": {"hasNextPage": more, "endCursor": str(start + 100)}}}}
+
+
+def test_search_topic_splits_past_the_cap():
+    stars = {f"R_{i:05}": 1000 + i * 3 for i in range(2500)}
+    gh = FakeSearch(stars)
+    got = d.search_topic(gh, "ai-agents", 1000)
+    assert sorted(n["id"] for n in got) == sorted(stars)
+    assert all("topic:ai-agents" in q for q in gh.queries)
+
+
+def test_search_topic_single_query_under_the_cap():
+    gh = FakeSearch({f"R_{i}": 2000 for i in range(150)})
+    assert len(d.search_topic(gh, "t", 1000)) == 150
+    assert len(gh.queries) == 2  # two pages, no split

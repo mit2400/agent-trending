@@ -135,10 +135,16 @@
     if (ps.includes(state.period)) return state.period;
     return ps.includes(7) ? 7 : ps.filter((p) => p < 7).pop() ?? null;
   }
-  // preview data = two collections minutes apart, labelled by the real time between them
+  // "Today" is the gain since the previous collection; runs drift by hours, so when that gap is far
+  // from a day, label it with the real time (preview data: minutes apart)
   function periodLabel(p) {
     const d = data();
-    if (d.preview && p === 1 && d.prev_collected_at) return `${Math.round((Date.parse(d.collected_at) - Date.parse(d.prev_collected_at)) / 60000)}m`;
+    if (p === 1 && d.prev_collected_at) {
+      const min = Math.round((Date.parse(d.collected_at) - Date.parse(d.prev_collected_at)) / 60000);
+      if (d.preview) return `${min}m`;
+      const h = Math.round(min / 60);
+      if (h < 20 || (h > 28 && h <= 48)) return `${h}h`;
+    }
     return `${p}d`;
   }
   // an item that joined later covers fewer days than the period

@@ -1,5 +1,5 @@
 {
-  "min_stars": 5000,
+  "min_stars": 1000,
   "skip_sections": [
     "sponsor", "contribut", "license", "table of contents", "changelog", "star history",
     "developed by", "security notice", "legend", "tutorial", "community$", "subscribe",
@@ -19,7 +19,6 @@
     { "match": "tools?|utilit|\\bcli\\b|status lines?|observability|monitor|usage", "type": "tool" }
   ],
   "discovery": {
-    "min_stars": 5000,
     "topics": {
       "ai-agents":              { "type": ["agent"] },
       "agentic-ai":             { "type": ["agent"] },

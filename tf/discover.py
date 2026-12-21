@@ -1,7 +1,8 @@
-"""Discover established (>= discovery.min_stars) agent-ecosystem repos not yet tracked.
+"""Discover established (>= min_stars) agent-ecosystem repos not yet tracked.
 
 Two feeds, both deterministic (no LLM):
   1. GitHub search by topic   — `topic:<t> stars:>=N`, topics listed in sources.json
+                                (split into star bands when a topic passes search's 1,000-result cap)
   2. github.com/trending       — daily/weekly pages, kept when description/topics match keywords
 
 New repos are added straight to data/registry.json and probed for marker files.
@@ -23,6 +24,7 @@ from .gh import REPO_FIELDS, GitHub, topics
 from .probe import probe
 from .sources import (
     TOPIC_TAGS,
+    mark_bulk,
     apply_files,
     entry_from_node,
     manual_tags,
@@ -31,6 +33,7 @@ from .sources import (
 
 SEARCH = """query($q: String!, $after: String) {
   search(query: $q, type: REPOSITORY, first: 100, after: $after) {
+    repositoryCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on Repository { %s } }
   }
@@ -39,17 +42,35 @@ DEV_POPULAR = re.compile(r'Popular repo</div>\s*<h1[^>]*>\s*<a[^>]*href="/([A-Za
 TRENDING_LINK = re.compile(r'<h2 class="h3 lh-condensed">\s*<a[^>]*href="/([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)"')
 
 
+SEARCH_CAP = 1000  # GitHub search returns at most this many results per query
+
+
 def search_topic(gh: GitHub, topic: str, min_stars: int) -> list[dict]:
-    q = f"topic:{topic} stars:>={min_stars} archived:false fork:false"
-    out, after = [], None
-    for _ in range(10):  # search caps at 1000 results
+    """Every repo with `topic` and >= min_stars, splitting star ranges past the search cap."""
+    out: dict[str, dict] = {}
+    for n in _search_band(gh, f"topic:{topic} archived:false fork:false", min_stars, None):
+        out.setdefault(n["id"], n)
+    return list(out.values())
+
+
+def _search_band(gh: GitHub, base: str, lo: int, hi: int | None) -> list[dict]:
+    """Repos with lo <= stars <= hi (no upper bound when hi is None)."""
+    q = f"{base} stars:>={lo}" if hi is None else f"{base} stars:{lo}..{hi}"
+    out, after, total = [], None, 0
+    for page in range(SEARCH_CAP // 100):
         res = (gh.graphql(SEARCH, {"q": q, "after": after}).get("data") or {}).get("search")
         if not res:
             break
+        total = res.get("repositoryCount", 0)
+        if page == 0 and total > SEARCH_CAP and (hi is None or hi > lo):
+            mid = lo * 4 if hi is None else (lo + hi) // 2
+            return _search_band(gh, base, lo, mid) + _search_band(gh, base, mid + 1, hi)
         out += [n for n in res["nodes"] if n]
         if not res["pageInfo"]["hasNextPage"]:
             break
         after = res["pageInfo"]["endCursor"]
+    if total > SEARCH_CAP:
+        print(f"  ! {q}: {total} results, only {len(out)} reachable", file=sys.stderr)
     return out
 
 
@@ -100,7 +121,7 @@ def discover(dry_run: bool = False, since: list[str] | None = None, topics_on: b
     manual = manual_tags(ov)
     registry = load(DATA / "registry.json")
     repos: dict[str, dict] = registry["repos"]
-    min_stars = cfg["min_stars"]
+    min_stars = load(DATA / "sources.json")["min_stars"]
     gh = GitHub()
 
     found: dict[str, tuple[dict, dict, str]] = {}  # id -> (node, tag hints, source)
@@ -190,6 +211,7 @@ def discover(dry_run: bool = False, since: list[str] | None = None, topics_on: b
         added.append(n["nameWithOwner"])
 
     if added:
+        mark_bulk([repos[rid] for rid in found if rid in repos])
         probe(gh, {rid: repos[rid] for rid in found if rid in repos})
         apply_files(repos, manual)
     print(f"discover: {len(added)} repos added", file=sys.stderr)

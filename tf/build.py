@@ -84,7 +84,9 @@ def build(snap_dir: Path = SNAPSHOTS, date: str | None = None, preview: bool = F
         e = registry[rid]
         created_recently = ndays(e["created"], date) <= NEW_REPO_DAYS
         # preview snapshots predate most registry additions; don't flag those as new
-        joined_recently = not preview and rid not in first_seen and ndays(e["added"], date) <= JOINED_DAYS
+        # a backfill (`bulk`, e.g. after lowering the star floor) is not news: only creation date counts
+        joined_recently = (not preview and rid not in first_seen and not e.get("bulk")
+                           and ndays(e["added"], date) <= JOINED_DAYS)
         if created_recently or joined_recently:
             new.add(rid)
     stats: dict[str, dict] = {rid: {} for rid in live}

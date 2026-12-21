@@ -79,6 +79,19 @@ def test_late_joiner_gets_own_span_and_new_rank(env):
     assert rs["a/old"]["new"] is False
 
 
+
+def test_bulk_joiner_is_not_new(env):
+    snaps, snap = env
+    reg_path = b.DATA / "registry.json"
+    reg = json.loads(reg_path.read_text())
+    reg["repos"]["R_late"]["bulk"] = True
+    reg_path.write_text(json.dumps(reg))
+    snap("2026-11-01", {"R_old": 100})
+    snap("2026-11-09", {"R_old": 120, "R_late": 50})
+    snap("2026-11-10", {"R_old": 125, "R_late": 80})
+    rs = by_name(b.build(snaps))
+    assert rs["a/late"]["new"] is False and "n" not in rs["a/late"]["p"]["7"]
+
 def test_ranks_per_board(env):
     snaps, snap = env
     snap("2026-11-01", {"R_old": 1000, "R_late": 10})
