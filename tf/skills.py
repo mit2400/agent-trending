@@ -29,6 +29,7 @@ import json
 import re
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -371,6 +372,10 @@ def check(date: str, raw: Path = RAW) -> tuple[list[str], list[str]]:
         crashed = [k for k, v in cur.items() if k in prv and prv[k] >= 100 and v < prv[k] * 0.5]
         if len(crashed) > len(cur) * GATE_MAX_DROP_SHARE:
             errors.append(f"{len(crashed)} skills lost >50% installs (limit {GATE_MAX_DROP_SHARE:.0%})")
+            by_src = Counter(split_key(k)[0] for k in crashed)
+            errors.append(f"  by source: {by_src.most_common(15)}")
+            worst = sorted(crashed, key=lambda k: cur[k] - prv[k])[:15]
+            errors.append(f"  largest: {[(k, prv[k], cur[k]) for k in worst]}")
         elif crashed:
             warns.append(f"{len(crashed)} skills lost >50% installs: {crashed[:5]}")
 

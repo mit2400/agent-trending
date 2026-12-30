@@ -260,3 +260,11 @@ def test_each_tab_has_its_own_rank_over_all_skills(env, monkeypatch):
     assert [rs[k]["p"]["1"]["g"] for k in (B, A, D)] == [1, 2, 3]   # by installs gained
     assert [rs[k]["p"]["1"]["q"] for k in (B, D, A)] == [1, 2, 3]   # by % growth
     assert [rs[k]["ar"] for k in (A, B, D)] == [1, 2, 3]        # by total installs
+
+
+def test_gate_names_the_skills_that_crashed(gated):
+    raw, day, many, _ = gated
+    day("2026-11-22", {k: 10 if i < 5 else n for i, (k, n) in enumerate(many.items())}, [["o/s|k1", 5]])
+    sk.build(raw=raw)
+    errors, _ = sk.check("2026-11-22", raw)
+    assert any("5 skills lost" in e for e in errors) and any("('o/s|k0', 1000, 10)" in e for e in errors)
