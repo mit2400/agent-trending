@@ -368,7 +368,13 @@
     if (d.preview) msg = `Preview data: gains below come from two collections taken ${periodLabel(1)} apart. Daily collection runs around 00:00 KST.`;
     else if (!ps.length) msg = "Collecting the first baseline — growth rankings appear after the next daily run (around 00:00 KST). Showing all-time totals meanwhile.";
     else if (!ps.includes(7)) msg = `Tracking started ${fmtDate(d.tracking_start)}: the 7-day view opens after a week of data, the 30-day view after a month.`;
-    else if (state.view === "skills" && !d.totals.trending) msg = "Trending 24h and In & out are paused: skills.sh withdrew its trending list after malicious skills flooded it in December 2026.";
+    else if (state.view === "skills") {
+      const notes = [];
+      // the 7-day comparison is whole again once it starts from the 2026-12-30 list
+      if (d.date < "2027-01-06") notes.push("No data for Dec 23–29, 2026: Today and 7-day gains may be empty or cover fewer days until Jan 6.");
+      if (!d.totals.trending) notes.push("Trending 24h and In & out are paused: skills.sh withdrew its trending list after malicious skills flooded it in December 2026.");
+      msg = notes.join(" ");
+    }
     $("notice").hidden = !msg;
     $("notice").textContent = msg;
   }
