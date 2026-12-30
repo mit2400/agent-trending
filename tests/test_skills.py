@@ -76,6 +76,23 @@ def test_collect_writes_one_skill_per_line_and_skips_existing(tmp_path):
     assert len(calls) == 2  # second run reuses today's files
 
 
+def test_collect_continues_without_a_withdrawn_trending_list(tmp_path):
+    raw = tmp_path / "raw"
+    pages = {("all-time", 0): [row("o/skills", "alpha", 50)]}
+    client, _ = api(pages, {"all-time": 1}, fail={("trending", 0): [400]})
+    sk.collect("2026-12-30", raw, client=client, sleep=lambda s: None)
+    assert sk.raw_path(raw, "all-time", "2026-12-30").exists()
+    assert not sk.raw_path(raw, "trending", "2026-12-30").exists()
+
+
+@pytest.mark.parametrize("fail", [{("all-time", 0): [400]}, {("trending", 0): [403]}, {("trending", 0): [500] * 10}])
+def test_collect_still_fails_on_other_errors(tmp_path, fail):
+    pages = {("all-time", 0): [row("o/skills", "alpha", 50)]}
+    client, _ = api(pages, {"all-time": 1, "trending": 1}, fail=fail)
+    with pytest.raises(httpx.HTTPStatusError):
+        sk.collect("2026-12-30", tmp_path, client=client, sleep=lambda s: None)
+
+
 # ---------------------------------------------------------------- build
 @pytest.fixture
 def env(tmp_path, monkeypatch):
@@ -145,6 +162,25 @@ def test_streak_breaks_on_missing_day(env):
     assert by_key(sk.build(raw=raw, write=False))[A]["streak"] == 2
 
 
+def test_day_without_trending_makes_no_moves(env):
+    raw, day = env
+    day("2026-11-20", {A: 1}, [[A, 5]])
+    day("2026-11-21", {A: 2}, [[B, 5]])
+    day("2026-11-22", {A: 3}, [])
+    sk.raw_path(raw, "trending", "2026-11-22").unlink()
+    t = sk.build(raw=raw, write=False)
+    assert t["totals"]["trending"] == 0 and [m["date"] for m in t["moves"]] == ["2026-11-21"]
+    assert "ptr" not in by_key(t)[A] and by_key(t)[A]["p"]["1"]["d"] == 1
+
+
+def test_tainted_trending_days_are_never_shown(env):
+    raw, day = env
+    day("2026-12-21", {A: 1}, [[A, 5]])
+    day("2026-12-22", {A: 2}, [["evil/x-kit|bad", 9], [A, 5]])
+    t = sk.build(raw=raw, write=False)
+    assert "evil/x-kit|bad" not in json.dumps(t) and t["moves"] == [] and t["totals"]["trending"] == 0
+
+
 def test_build_reads_only_the_last_30_days(env, monkeypatch):
     raw, day = env
     day("2026-10-01", {A: 1}, [[A, 5]])          # older than 30 days: kept on disk, never read
@@ -185,6 +221,16 @@ def test_gate_fails_on_shrunk_list_and_outside_changes(gated):
     errors, _ = sk.check("2026-11-22", raw)
     assert any("count fell 200 -> 150" in e for e in errors)
     assert any("outside data/" in e for e in errors)
+
+
+def test_gate_passes_without_trending_but_not_with_a_malformed_one(gated):
+    raw, day, many, _ = gated
+    day("2026-11-22", many, [])
+    sk.build(raw=raw)
+    assert any("trending" in e for e in sk.check("2026-11-22", raw)[0])
+    sk.raw_path(raw, "trending", "2026-11-22").unlink()
+    errors, warns = sk.check("2026-11-22", raw)
+    assert errors == [] and any("no trending list" in w for w in warns)
 
 
 def test_gate_fails_without_todays_list(gated):

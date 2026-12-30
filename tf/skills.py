@@ -10,6 +10,10 @@ public JSON endpoint the site itself uses (`/api/skills/{view}/{page}`, 200 rows
     trending/DATE.json            {date, collected_at, total, order: [[key, installs_24h], ...]} (rank = position)
   data/skills.json                page data, rebuilt at deploy from the last READ_DAYS days (gitignored).
 
+skills.sh withdrew its trending list on 2026-12-22 (LeaderboardCoup malware campaign) and its API now
+answers 400 for that view. A withdrawn trending list is skipped, not an error: all-time is still
+collected, and trending resumes by itself if the view comes back.
+
 A skill's key is "source|skillId" (both parts may contain "/").
 
 Usage:
@@ -51,6 +55,10 @@ MAX_PAGES = 200
 MIN_COVERAGE = 0.98     # rows received vs the `total` the API reports
 GATE_MIN_COUNT = 0.95   # today's all-time count vs the previous day
 GATE_MAX_DROP_SHARE = 0.01
+GONE = {400, 404, 410}  # skills.sh no longer serves this view (400 = "Invalid view")
+# The trending top 300 of these days was flooded with malware (LeaderboardCoup: fake skills on surge.sh and
+# in "-kit" repos). The raw files stay as history, but the page must never list or link them.
+TAINTED_TRENDING = {"2026-12-13", "2026-12-20", "2026-12-21", "2026-12-22"}
 UA = "agent-trending (+https://github.com/mit2400/agent-trending)"
 
 GH_SOURCE = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$")
@@ -170,7 +178,14 @@ def collect(date: str, raw: Path = RAW, force: bool = False, client: httpx.Clien
         if fetched:
             sleep(gap)
         t0 = time.monotonic()
-        rows, total = fetch_view(client, view, delay, sleep)
+        try:
+            rows, total = fetch_view(client, view, delay, sleep)
+        except httpx.HTTPStatusError as e:
+            if view != "trending" or e.response.status_code not in GONE:
+                raise
+            print(f"::warning::skills.sh does not serve the trending list (HTTP {e.response.status_code}); "
+                  "continuing with all-time only")
+            continue
         write_raw(path, to_raw(view, rows, total, date, now_iso()), BODY[view])
         fetched += 1
         print(f"{view}: {len(rows)}/{total} skills in {time.monotonic() - t0:.0f}s", file=sys.stderr)
@@ -195,7 +210,7 @@ def load_day(date: str, raw: Path) -> Day | None:
     a = read_raw(raw_path(raw, "all-time", date))
     if not a:
         return None
-    t = read_raw(raw_path(raw, "trending", date)) or {}
+    t = {} if date in TAINTED_TRENDING else read_raw(raw_path(raw, "trending", date)) or {}
     return Day(date, a["collected_at"], a["installs"], [tuple(x) for x in t.get("order", [])],
                set(a.get("official", [])), a.get("names", {}))
 
@@ -217,8 +232,8 @@ def moves(days: list[Day], since: str) -> list[dict]:
     out = []
     for i in range(1, len(days)):
         prev, cur = days[i - 1], days[i]
-        if cur.date < since:
-            continue
+        if cur.date < since or not prev.trending or not cur.trending:
+            continue  # without both lists there is nothing to compare
         pc, cc = prev.cut, cur.cut
         t_cur: dict[str, int] = {k: n for k, n in cur.trending}
         t_prev: dict[str, int] = {k: n for k, n in prev.trending}
@@ -251,7 +266,7 @@ def build(date: str | None = None, raw: Path = RAW, write: bool = True) -> dict:
     periods = available_periods(dates[0], date)
 
     t24: dict[str, int] = {k: n for k, n in cur.trending}
-    cut, prev_cut = cur.cut, (prev.cut if prev else {})
+    cut, prev_cut = cur.cut, (prev.cut if prev and cur.trending else {})
     series = {k: [(d.date, d.installs[k]) for d in days if k in d.installs] for k in cur.installs}
     stats: dict[str, dict] = {k: {} for k in cur.installs}
     add_periods(stats, series, date, periods, RATE_MIN_BASE, cur.installs)
@@ -339,8 +354,10 @@ def check(date: str, raw: Path = RAW) -> tuple[list[str], list[str]]:
     if not a or a.get("date") != date or not a.get("installs"):
         errors.append(f"all-time list for {date} missing or malformed")
         return errors, warns
-    if not t or t.get("date") != date or not t.get("order"):
-        errors.append(f"trending list for {date} missing or malformed")
+    if not raw_path(raw, "trending", date).exists():
+        warns.append(f"no trending list for {date} (not served by skills.sh)")
+    elif not t or t.get("date") != date or not t.get("order"):
+        errors.append(f"trending list for {date} malformed")
     bad = [k for k, v in a["installs"].items() if "|" not in k or not isinstance(v, int) or v < 0]
     if bad:
         errors.append(f"all-time has {len(bad)} invalid entries, e.g. {bad[:3]}")

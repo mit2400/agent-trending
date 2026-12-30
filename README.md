@@ -83,6 +83,7 @@ Tagging is rule-based (no LLM), so a few repos are untagged or tagged loosely.
 
 - **Gain** is today's all-time install count minus the count at the start of the period (Today, 7 days, 30 days), exactly like stars. Skills that are only on the trending list have no all-time count; they show their 24-hour installs.
 - **Trending** means the top 300 of skills.sh's 24-hour list. A skill enters or leaves it on the first day it crosses that line.
+- **Trending is paused.** skills.sh withdrew its trending list on Dec 22, 2026, after a malware campaign (LeaderboardCoup) flooded it with fake skills. Until it returns, only the all-time list is collected and the *Trending 24h* and *In & out* tabs are hidden; collection resumes by itself. The trending lists of Dec 13 and Dec 20–22, which the fake skills flooded, are never shown.
 - Install counts are skills.sh's CLI telemetry, taken as reported.
 
 ---

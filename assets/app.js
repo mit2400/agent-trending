@@ -14,14 +14,15 @@
   };
 
   const per = (x, p) => (x.p && x.p[p]) || {};
-  // periodic: the tab follows the Today / 7 days / 30 days chips; needsPeriod: hidden until a period exists
+  // periodic: the tab follows the Today / 7 days / 30 days chips; needsPeriod: hidden until a period exists;
+  // needsTrending: hidden while skills.sh serves no trending list
   const TABS = {
     gain: { label: "🔥 Top gains", periodic: true, needsPeriod: true, rank: (x, p) => per(x, p).g, metric: "Gain" },
     rate: { label: "📈 Fastest growing", periodic: true, needsPeriod: true, rank: (x, p) => per(x, p).q, metric: "Growth" },
     alltime: { label: "⭐ All-time", periodic: true, rank: (x) => x.ar, prev: (x) => x.par, metric: "Gain" },
     new: { label: "✨ New", periodic: true, needsPeriod: true, rank: (x, p) => per(x, p).n, metric: "Gain" },
-    trending: { label: "⚡ Trending 24h", rank: (x) => x.tr, prev: (x) => x.ptr, metric: "24h installs" },
-    moves: { label: "🔀 In & out", periodic: true },
+    trending: { label: "⚡ Trending 24h", needsTrending: true, rank: (x) => x.tr, prev: (x) => x.ptr, metric: "24h installs" },
+    moves: { label: "🔀 In & out", periodic: true, needsTrending: true },
   };
 
   const BOARDS = {
@@ -51,7 +52,7 @@
       url: "data/skills.json",
       tabs: ["gain", "rate", "alltime", "trending", "moves"],
       title: `What agents are<br><span class="hl">installing</span>`,
-      lede: "Agent skills from skills.sh — ranked by install growth, with daily moves in and out of the trending top 300. Refreshed daily.",
+      lede: "Agent skills from skills.sh — ranked by install growth, refreshed daily.",
       search: "Search skills", nameHead: "Skill", totalHead: "Installs", unit: "installs", tipUnit: " installs",
       items: (d) => d.skills,
       tracked: (d) => `<b>${nf.format(d.totals.tracked)}</b> skills tracked`,
@@ -243,7 +244,8 @@
   /* ================================================================ shared rendering */
   function visibleTabs() {
     const has = periods().length > 0;
-    return board().tabs.filter((t) => has || !TABS[t].needsPeriod);
+    const trending = !!data().totals?.trending;
+    return board().tabs.filter((t) => (has || !TABS[t].needsPeriod) && (trending || !TABS[t].needsTrending));
   }
   function rankChange(now, before) {
     if (now == null || !data().prev_collected_at) return "";
@@ -366,6 +368,7 @@
     if (d.preview) msg = `Preview data: gains below come from two collections taken ${periodLabel(1)} apart. Daily collection runs around 00:00 KST.`;
     else if (!ps.length) msg = "Collecting the first baseline — growth rankings appear after the next daily run (around 00:00 KST). Showing all-time totals meanwhile.";
     else if (!ps.includes(7)) msg = `Tracking started ${fmtDate(d.tracking_start)}: the 7-day view opens after a week of data, the 30-day view after a month.`;
+    else if (state.view === "skills" && !d.totals.trending) msg = "Trending 24h and In & out are paused: skills.sh withdrew its trending list after malicious skills flooded it in December 2026.";
     $("notice").hidden = !msg;
     $("notice").textContent = msg;
   }
