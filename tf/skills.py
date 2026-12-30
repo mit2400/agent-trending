@@ -60,6 +60,15 @@ GONE = {400, 404, 410}  # skills.sh no longer serves this view (400 = "Invalid v
 # The trending top 300 of these days was flooded with malware (LeaderboardCoup: fake skills on surge.sh and
 # in "-kit" repos). The raw files stay as history, but the page must never list or link them.
 TAINTED_TRENDING = {"2026-12-13", "2026-12-20", "2026-12-21", "2026-12-22"}
+# Between 2026-12-22 and 12-30 skills.sh reset the installs of these sources, e.g. from 1,182,249 to 13.
+# Reviewed by hand: their drops are real, so the gate does not count them as a sign of a bad list.
+RESET_SOURCES = {
+    "101-skills/superpowers", "antibrow/anti-detect-browser-skills", "autonnel/autonnel-skills",
+    "bankai-skills/superpowers", "designed-by-ai/skills", "flowkit-labs/skills", "gencraft-labs/skills",
+    "its-a-skill-issue/superpowers", "lllllllama/rigorpilot-skills", "magentosh/superpowers",
+    "prime-skills/runcomfy-agent-skills", "qu-skills/superpowers", "scrapegraphai/just-scrape",
+    "skills-shell/superpowers", "uizze/uizze",
+}
 UA = "agent-trending (+https://github.com/mit2400/agent-trending)"
 
 GH_SOURCE = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$")
@@ -370,6 +379,10 @@ def check(date: str, raw: Path = RAW) -> tuple[list[str], list[str]]:
         if len(cur) < len(prv) * GATE_MIN_COUNT:
             errors.append(f"all-time skill count fell {len(prv)} -> {len(cur)}")
         crashed = [k for k, v in cur.items() if k in prv and prv[k] >= 100 and v < prv[k] * 0.5]
+        reset = [k for k in crashed if split_key(k)[0] in RESET_SOURCES]
+        if reset:
+            warns.append(f"{len(reset)} skills of known reset sources lost >50% installs")
+            crashed = [k for k in crashed if split_key(k)[0] not in RESET_SOURCES]
         if len(crashed) > len(cur) * GATE_MAX_DROP_SHARE:
             errors.append(f"{len(crashed)} skills lost >50% installs (limit {GATE_MAX_DROP_SHARE:.0%})")
             by_src = Counter(split_key(k)[0] for k in crashed)

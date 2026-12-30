@@ -268,3 +268,16 @@ def test_gate_names_the_skills_that_crashed(gated):
     sk.build(raw=raw)
     errors, _ = sk.check("2026-11-22", raw)
     assert any("5 skills lost" in e for e in errors) and any("('o/s|k0', 1000, 10)" in e for e in errors)
+
+
+def test_gate_accepts_reset_sources_but_still_counts_others(gated):
+    raw, day, many, _ = gated
+    reset = {f"qu-skills/superpowers|k{i}": 900_000 for i in range(26)}
+    day("2026-11-21", {**many, **reset}, [["o/s|k1", 5]])
+    low = {k: 13 for k in reset}
+    day("2026-11-22", {**many, **low}, [["o/s|k1", 5]])
+    sk.build(raw=raw)
+    errors, warns = sk.check("2026-11-22", raw)
+    assert errors == [] and any("26 skills of known reset" in w for w in warns)
+    day("2026-11-22", {**{k: 10 if i < 5 else n for i, (k, n) in enumerate(many.items())}, **low}, [["o/s|k1", 5]])
+    assert any("5 skills lost" in e for e in sk.check("2026-11-22", raw)[0])
